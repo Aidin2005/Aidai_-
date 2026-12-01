@@ -1,0 +1,76 @@
+rules_version = '2';
+
+// Правила безопасности Cloud Firestore для «Расписания школы».
+// Вставьте в Firebase Console → Firestore Database → Rules и нажмите Publish.
+// ВАЖНО: замените адрес в adminEmails() на свою почту (та же, что в js/firebase-config.js → ADMIN_EMAILS).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function adminEmails() {
+      return ['zavuch@school.kg'];
+    }
+
+    function isAdminEmail() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in adminEmails();
+    }
+
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isAdminEmail() || (hasProfile() && me().role == 'admin');
+    }
+
+    function isTeacher() {
+      return hasProfile() && me().role == 'teacher' && me().approved == true;
+    }
+
+    // Пользователи: читать — себя или админ; создать — только себя и только ученик/неподтверждённый учитель.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if signedIn() && request.auth.uid == uid && (
+        (isAdminEmail() && request.resource.data.role == 'admin') ||
+        (request.resource.data.role == 'student' && request.resource.data.approved == true) ||
+        (request.resource.data.role == 'teacher' && request.resource.data.approved == false)
+      );
+
+      // Пользователь может менять своё имя/класс, но не роль и не статус подтверждения.
+      allow update: if isAdmin() || (
+        signedIn() && request.auth.uid == uid &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.approved == resource.data.approved &&
+        request.resource.data.teacherId == resource.data.teacherId
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Объявления: публикуют администратор и подтверждённые учителя (учитель — только свои).
+    match /announcements/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (isTeacher() && request.resource.data.authorId == request.auth.uid);
+      allow update, delete: if isAdmin() || (isTeacher() && resource.data.authorId == request.auth.uid);
+    }
+
+    // Справочники и расписание: читают все вошедшие, изменяет только администратор.
+    match /{coll}/{id} {
+      allow read: if signedIn()
+        && coll in ['settings', 'subjects', 'rooms', 'teachers', 'classes', 'plan', 'lessons', 'changes'];
+      allow write: if isAdmin()
+        && coll in ['settings', 'subjects', 'rooms', 'teachers', 'classes', 'plan', 'lessons', 'changes'];
+    }
+  }
+}

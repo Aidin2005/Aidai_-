@@ -1,0 +1,26 @@
+# Render Blueprint: статический сайт без этапа сборки.
+# Render → New → Blueprint → выберите репозиторий, файл подхватится автоматически.
+services:
+  - type: web
+    name: school-schedule
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: .
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /js/*
+        name: Cache-Control
+        value: no-cache
+      - path: /css/*
+        name: Cache-Control
+        value: no-cache
+# Маршрутизация в приложении на хеше (#/schedule), поэтому правила rewrite не нужны.
